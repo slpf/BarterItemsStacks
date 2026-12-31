@@ -63,6 +63,7 @@ internal abstract class StashManagementHelperPatch(MethodInfo target) : ModulePa
             && item.StackObjectsCount > 0 && item.StackObjectsCount < item.StackMaxSize
             && item.PinLockState == EItemPinLockState.Free
             && item.CurrentAddress?.Container?.Pointer == grid.Pointer && item.Owner != null
+            && StashStacking.CanStack(item)
             && (item is not CompoundItem || !ItemManipulator.HasLockedContent(item, out _))
             && Utils.IsFullResource(item);
     }

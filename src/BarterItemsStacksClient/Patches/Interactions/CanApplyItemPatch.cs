@@ -23,10 +23,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
             Item item = __instance._item;
             if (item is null or StackableItem || item.StackObjectsCount <= 1) return;
 
-            FoodDrinkComponent food = item.GetItemComponent<FoodDrinkComponent>();
-            if (food?.MaxResource == 1) return;
-
-            if (food != null || item.GetItemComponent<MedKitComponent>() != null)
+            if (item.GetItemComponent<FoodDrinkComponent>() != null || item.GetItemComponent<MedKitComponent>() != null)
                 __result = false;
         }
     }

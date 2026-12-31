@@ -51,7 +51,7 @@ internal sealed class UIFixesStackAllPatch(MethodInfo target) : ModulePatch
 
     private static Item FindTarget(IEnumerable<IContainer> containers, Item source, int minimumStackSpace)
     {
-        if (containers == null || !CanStack(source)) return null;
+        if (containers == null || !CanStack(source) || !StashStacking.CanStack(source)) return null;
 
         var sourceContainer = source.CurrentAddress?.Container;
         if (sourceContainer == null) return null;

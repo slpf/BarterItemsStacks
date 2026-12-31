@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using Diz.LanguageExtensions;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using SPTushonka.Reflection.Patching;
@@ -17,13 +18,21 @@ internal class SpecialSlotTransferPatch : ModulePatch
     }
 
     [PatchPrefix]
-    private static void Prefix(Item source, Item target, int count, out (nint, nint, int) __state)
+    private static bool Prefix(Item source, Item target, int count, out (nint, nint, int) __state,
+        ref OperationResult<TransferResult> __result)
     {
         __state = _transfer;
         _transfer = default;
-        if (count <= 0 || source is null or StackableItem || target is null or StackableItem) return;
+        if (count <= 0 || source is null or StackableItem || target is null or StackableItem) return true;
+
+        if (!StashStacking.CanStack(target))
+        {
+            __result = new StringError(StashStacking.ErrorMessage);
+            return false;
+        }
 
         _transfer = (source.Pointer, target.Pointer, count);
+        return true;
     }
 
     [PatchFinalizer]

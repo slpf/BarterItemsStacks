@@ -17,6 +17,12 @@ public class TopUpStackPatch : ModulePatch
     {
         if (__instance is StackableItem || other is null or StackableItem || __instance.StackMaxSize <= 1) return true;
 
+        if (!StashStacking.CanStack(other))
+        {
+            __result = false;
+            return false;
+        }
+
         bool ignoreFir = Utils.CanIgnoreFirStatus(__instance, other);
 
         __result = __instance.TemplateId == other.TemplateId && __instance.Id != other.Id && Utils.CanMergeResources(__instance, other) && (ignoreFir || __instance.SpawnedInSession == other.SpawnedInSession);

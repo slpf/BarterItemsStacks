@@ -129,6 +129,7 @@ namespace BarterItemsStacksClient
                 .Where(x => x.TemplateId == itemToMerge.TemplateId)
                 .Where(x => ignoreFir || x.SpawnedInSession == itemToMerge.SpawnedInSession)
                 .Where(x => x.StackObjectsCount < x.StackMaxSize)
+                .Where(StashStacking.CanStack)
                 .Where(IsFullResource)
                 .OrderByDescending(x => x.StackObjectsCount)
                 .FirstOrDefault(x => minimumStackSpace <= x.StackMaxSize - x.StackObjectsCount);
