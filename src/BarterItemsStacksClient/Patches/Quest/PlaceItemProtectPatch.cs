@@ -5,10 +5,9 @@ using EFT.Interactive;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
-using SPT.Reflection.Patching;
-using System.Collections;
+using SPTushonka.Reflection.Patching;
+using Il2CppSystem.Collections;
 using System.Reflection;
-using BarterItemsStacksClient.RemoveOneFromStack;
 using UnityEngine;
 
 namespace BarterItemsStacksClient.Patches.Quest
@@ -24,9 +23,9 @@ namespace BarterItemsStacksClient.Patches.Quest
         public static bool Prefix(Player.PlayerInventoryController __instance,
             Item item, string zone, Vector3 position, Quaternion rotation, float setupTime, Callback callback)
         {
-            if (item.StackObjectsCount <= 1) return true;
+            if (item is StackableItem || item.StackObjectsCount <= 1) return true;
 
-            OperationResult<RemoveOneFromStackResult> removeOne = InteractionsHandlerClassExtensions.RemoveOneFromStack(item, __instance, simulate: true);
+            OperationResult<ISyncOperationResult> removeOne = InteractionsHandlerClassExtensions.RemoveOneFromStack(item, __instance);
             if (removeOne.Failed)
             {
                 callback?.Invoke(removeOne.ToResult());
@@ -56,7 +55,7 @@ namespace BarterItemsStacksClient.Patches.Quest
                 IGameLevel level = Singleton<IGameLevel>.Instance;
                 level.SetupItem(_beacon, player, position, rotation);
                 level.OnLootItemDestroyed += OnLootItemDestroyed;
-                _timer = StaticManager.Instance.StartBehaviourTimer(setupTime, OnCompleted);
+                _timer = StaticManager.Instance.StartBehaviourTimer(setupTime, (System.Action)OnCompleted);
             }
 
             private void OnCompleted()

@@ -6,17 +6,13 @@ using UnityEngine;
 
 namespace BarterItemsStacksClient.PlantOneTripwire
 {
-    public class PlantOneTripwireOperation(
-        ushort id,
-        ItemController controller,
-        PlantTripwireResult result,
-        Vector3 fromPosition,
-        Vector3 toPosition,
-        IPlayer player,
-        ThrowWeap beacon)
-        : PlantTripwireOperation(id, controller, result, fromPosition, toPosition, player)
+    [SPTushonka.GameClasses.GameClass]
+    public partial class PlantOneTripwireOperation : PlantTripwireOperation
     {
-        private readonly ThrowWeap _beacon = beacon;
+        public partial PlantOneTripwireOperation(ushort id, ItemController controller, PlantTripwireResult result,
+            Vector3 fromPosition, Vector3 toPosition, IPlayer player);
+
+        public ThrowWeap Beacon { get; init; }
 
         public override void Dispose()
         {
@@ -24,13 +20,18 @@ namespace BarterItemsStacksClient.PlantOneTripwire
 
             if (base.Status == EOperationStatus.Succeeded && Singleton<IGameLevel>.Instantiated)
             {
-                Singleton<IGameLevel>.Instance.PlantTripwire(_beacon, _player.ProfileId, _fromPosition, _toPosition);
+                Singleton<IGameLevel>.Instance.PlantTripwire(Beacon, _player.RaidId, _fromPosition, _toPosition);
             }
         }
 
         public override BaseInventoryCommand ToBaseInventoryCommand(string ownerId)
         {
-            return new PlantOneTripwireModel(Tripwire.Id, _plantingKit?.Id);
+            return new PlantOneTripwireModel
+            {
+                Action = "PlantOneTripwire",
+                tripwire = Tripwire.Id,
+                plantingKit = _plantingKit?.Id
+            };
         }
     }
 }

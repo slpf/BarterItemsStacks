@@ -1,62 +1,51 @@
-﻿using EFT.Hideout;
-using EFT.InventoryLogic;
-using HarmonyLib;
-using SPT.Reflection.Patching;
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using UnityEngine;
+using EFT.Hideout;
+using EFT.InventoryLogic;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppSystem.Collections.Generic;
+using SPTushonka.Reflection.Patching;
 
-namespace BarterItemsStacksClient.Patches.Hideout
+namespace BarterItemsStacksClient.Patches.Hideout;
+
+internal class GetItemReferencesPatch : ModulePatch
 {
-    internal class GetItemReferencesPatch : ModulePatch
+    protected override MethodBase GetTargetMethod()
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(HideoutRepresentation), nameof(HideoutRepresentation.GetItemReferences));
-        }
+        return AccessTools.Method(typeof(HideoutRepresentation), nameof(HideoutRepresentation.GetItemReferences));
+    }
 
-        [PatchPrefix]
-        public static bool Prefix(HideoutRepresentation __instance, ItemRequirement[] requirements, ref List<HideoutItemReference> __result)
+    [PatchPostfix]
+    public static void Postfix(Il2CppReferenceArray<ItemRequirement> requirements, List<HideoutItemReference> __result)
+    {
+        if (__result == null || !__result.Any(r => r.Item is { StackObjectsCount: > 1 } and not StackableItem))
+            return;
+
+        var remaining = requirements.Where(r => r.IntCount > 0)
+            .GroupBy(r => (r.TemplateId, r is ToolRequirement))
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.IntCount));
+
+        for (int i = 0; i < __result.Count; i++)
         {
-            requirements = requirements.Where(r => r.IntCount > 0).ToArray();
-            List<HideoutItemReference> list = new List<HideoutItemReference>(requirements.Length);
-            
-            foreach (ItemRequirement itemRequirement in requirements)
+            var reference = __result[i];
+            if (reference.Item is null or StackableItem) continue;
+
+            var key = (reference.TemplateId, reference.IsTool);
+            if (!remaining.TryGetValue(key, out int needed)) continue;
+
+            int available = reference.Item.StackObjectsCount;
+            int count = System.Math.Min(needed, available);
+            if (count <= 0)
             {
-                bool flag = itemRequirement is ToolRequirement;
-                int num = itemRequirement.IntCount;
-                
-                __instance.CG_GetItemReferences(HideoutRepresentation._itemsBuffer, itemRequirement);
-                
-                foreach (Item item in HideoutRepresentation._itemsBuffer)
-                {
-                    StackableItem stackableItemItemClass = item as StackableItem;
-
-                    HideoutItemReference gstruct = new HideoutItemReference
-                    {
-                        Item = item,
-                        IsTool = flag,
-                        Count = ((stackableItemItemClass == null) ? (item.StackMaxSize > 1 || item.StackObjectsCount > 1) ? Mathf.Min(num, item.StackObjectsCount) : 1 : Mathf.Min(num, stackableItemItemClass.StackObjectsCount)),
-                        RemoveReferenceItem = stackableItemItemClass != null ? num >= stackableItemItemClass.StackObjectsCount : (item.StackObjectsCount <= 1 || num >= item.StackObjectsCount),
-                        Requirements = requirements
-                    };
-                    
-                    num -= gstruct.Count;
-                    list.Add(gstruct);
-                    
-                    if (num <= 0)
-                    {
-                        break;
-                    }
-                }
+                __result.RemoveAt(i--);
+                continue;
             }
-            
-            HideoutRepresentation._itemsBuffer.Clear();
 
-            __result = list;
-
-            return false;
+            remaining[key] = needed - count;
+            reference.Count = count;
+            reference.RemoveReferenceItem = count == available;
+            __result[i] = reference;
         }
     }
 }

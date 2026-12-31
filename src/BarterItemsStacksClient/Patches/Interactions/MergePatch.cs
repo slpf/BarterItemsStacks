@@ -1,6 +1,6 @@
-﻿using EFT.InventoryLogic;
+using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 using Diz.LanguageExtensions;
 
@@ -16,6 +16,8 @@ namespace BarterItemsStacksClient.Patches.Interactions
         [PatchPrefix]
         public static bool Prefix(Item item, Item targetItem, ItemController itemController, bool simulate, ref OperationResult<MergeResult> __result)
         {
+            if (item is StackableItem || targetItem is StackableItem) return true;
+
             if (!Utils.CanMergeResources(item, targetItem))
             {
                 __result = new StringError("Cannot merge items with different resource values");

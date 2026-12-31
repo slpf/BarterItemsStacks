@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace BarterItemsStacks.Configs;
 
@@ -7,7 +7,7 @@ public class ParamsConfig
     public const string FileName = "params.json";
     
     [JsonInclude]
-    private float? WeightLimitMultiplier;
+    private float? WeightLimitMultiplier { get; set; }
     
     [JsonIgnore]
     public float WeightMultiplier => Gt1(WeightLimitMultiplier ?? 1);

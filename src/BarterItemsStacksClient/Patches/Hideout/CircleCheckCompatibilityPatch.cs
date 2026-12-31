@@ -1,6 +1,6 @@
-﻿using EFT.InventoryLogic;
+using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.Hideout
@@ -15,7 +15,7 @@ namespace BarterItemsStacksClient.Patches.Hideout
         [PatchPostfix]
         public static void Prefix(HideoutAreaContainer.HideoutAreaGrid __instance, Item item, ref bool __result)
         {
-            if (__instance.ID.Contains("CircleOfCultists") && item.StackObjectsCount > 1)
+            if (item is not StackableItem && __instance.ID.Contains("CircleOfCultists") && item.StackObjectsCount > 1)
             {
                 __result = false;
             }

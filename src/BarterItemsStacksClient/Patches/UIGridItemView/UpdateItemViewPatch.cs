@@ -1,6 +1,7 @@
-﻿using EFT.UI.DragAndDrop;
+using EFT.InventoryLogic;
+using EFT.UI.DragAndDrop;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.UIGridItemView
@@ -9,18 +10,22 @@ namespace BarterItemsStacksClient.Patches.UIGridItemView
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GridItemView), nameof(GridItemView.UpdateItemValue));
+            return AccessTools.Method(typeof(GridItemView), nameof(GridItemView.SetItemValue));
         }
 
-        [PatchPrefix]
-        public static void Prefix(GridItemView __instance, ref string newValue)
+        [PatchPostfix]
+        public static void Postfix(GridItemView __instance)
         {
-            int currentStack = __instance.Item.StackObjectsCount;
+            Item item = __instance.Item;
+            if (item is null or StackableItem) return;
 
-            if (currentStack < 2 || CheckSlash(newValue) == 0)
+            int currentStack = item.StackObjectsCount;
+            string newValue = __instance.CurrentItemValue;
+
+            if (currentStack < 2 || string.IsNullOrEmpty(newValue) || CheckSlash(newValue) == 0)
                 return;
 
-            newValue = $"<color=#b6c1c7>{currentStack}</color>\n{newValue}";
+            __instance.CurrentItemValue = $"<color=#b6c1c7>{currentStack}</color>\n{newValue}";
         }
 
         private static int CheckSlash(string s)

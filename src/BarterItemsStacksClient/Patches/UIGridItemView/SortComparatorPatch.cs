@@ -1,7 +1,7 @@
-﻿using System.Reflection;
+using System.Reflection;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace BarterItemsStacksClient.Patches.UIGridItemView;
 
@@ -9,12 +9,15 @@ public class SortComparatorPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
     {
-        return AccessTools.Method(AccessTools.TypeByName("EFT.InventoryLogic.ItemSorter+ItemSortingComparer"), "Compare");
+        return AccessTools.Method(typeof(ItemSorter.ItemSortingComparer), nameof(ItemSorter.ItemSortingComparer.Compare));
     }
     
     [PatchPrefix]
+    [HarmonyPriority(Priority.Low)]
     private static bool Prefix(Item x, Item y, ref int __result)
     {
+        if (x is StackableItem || y is StackableItem) return true;
+
         int num = string.Compare(x.TemplateId, y.TemplateId, System.StringComparison.Ordinal);
         if (num != 0)
         {

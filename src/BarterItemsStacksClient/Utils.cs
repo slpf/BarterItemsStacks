@@ -1,4 +1,4 @@
-﻿using EFT.InventoryLogic;
+using EFT.InventoryLogic;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -95,12 +95,37 @@ namespace BarterItemsStacksClient
             return false;
         }
         
-        public static bool FindStackForMerge(IEnumerable<IContainer> containers, Item itemToMerge, out Item mergeableItem,  int minimumStackSpace = 0)
+        internal static bool ShouldOverrideStackAll(CompoundItem container)
         {
+            bool hasCustomStacks = false;
+            HashSet<string> stockTemplates = new(StringComparer.Ordinal);
+            foreach (var grid in container.Grids)
+            foreach (var item in grid.Items)
+            {
+                if (item.StackObjectsCount <= 0 || item.StackObjectsCount >= item.StackMaxSize) continue;
+
+                if (item is StackableItem)
+                {
+                    if (!stockTemplates.Add(item.StringTemplateId)) return false;
+                }
+                else
+                {
+                    hasCustomStacks = true;
+                }
+            }
+
+            return hasCustomStacks;
+        }
+
+        public static bool FindStackForMerge(IEnumerable<IContainer> containers, Item itemToMerge, out Item mergeableItem, int minimumStackSpace = 0)
+        {
+            mergeableItem = null;
+            if (itemToMerge is null or StackableItem || containers == null || !IsFullResource(itemToMerge)) return false;
+
             bool ignoreFir = CanIgnoreFirStatus(itemToMerge, itemToMerge);
 
             mergeableItem = containers.SelectMany(x => x.Items)
-                .Where(x => x != itemToMerge)
+                .Where(x => x is not StackableItem && x.Id != itemToMerge.Id)
                 .Where(x => x.TemplateId == itemToMerge.TemplateId)
                 .Where(x => ignoreFir || x.SpawnedInSession == itemToMerge.SpawnedInSession)
                 .Where(x => x.StackObjectsCount < x.StackMaxSize)

@@ -1,7 +1,7 @@
 using Diz.LanguageExtensions;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.Interactions
@@ -17,7 +17,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
         public static bool Prefix(Slot __instance, Item item, bool ignoreRestrictions, bool ignoreMalfunction, bool simulate,
             ref OperationResult<ContainerAddResult> __result)
         {
-            if (!__instance.IsSpecial || item == null || item.StackMaxSize <= 1)
+            if (item is null or StackableItem || !__instance.IsSpecial || item.StackMaxSize <= 1)
             {
                 return true;
             }
@@ -25,21 +25,16 @@ namespace BarterItemsStacksClient.Patches.Interactions
             Item contained = __instance.ContainedItem;
             if (contained != null)
             {
-                if (!simulate)
-                {
-                    return true;
-                }
+                if (!simulate || contained is StackableItem) return true;
 
-                if (contained.TemplateId == item.TemplateId
-                    && contained.StackObjectsCount < contained.StackMaxSize)
-                {
-                    int available = contained.StackMaxSize - contained.StackObjectsCount;
-                    __result = new ContainerAddResult(item, __instance.CreateItemAddress(), available, true);
-                    return false;
-                }
+                int count = SpecialSlotTransferPatch.GetTransferCount(item, contained);
+                if (count <= 0 || !contained.IsSameItem(item)) return true;
 
-                return true;
+                __result = new ContainerAddResult(item, __instance.CreateItemAddress(), count, true);
+                return false;
             }
+
+            if (item.StackObjectsCount <= 1) return true;
 
             var option = __instance.CheckConditions(item, ignoreRestrictions, ignoreMalfunction);
             if (option.Failed)

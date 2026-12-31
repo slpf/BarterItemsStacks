@@ -1,23 +1,13 @@
-﻿using Newtonsoft.Json;
-using System;
 using EFT.InventoryLogic.Operations;
+using SPTushonka.GameClasses;
 
-namespace BarterItemsStacksClient.RemoveOneFromStack
+namespace BarterItemsStacksClient.RemoveOneFromStack;
+
+[GameClass]
+public partial class RemoveOneFromStackModel : BaseInventoryCommand
 {
-    [Serializable]
-    public class RemoveOneFromStackModel(string item) : BaseInventoryCommand
-    {
-        public string Action = "RemoveOneFromStack";
+    [GameField] public partial string Action { get; set; }
+    [GameField] public partial string item { get; set; }
 
-        [JsonProperty("item")]
-        public string Item = item;
-
-        public override bool Queued
-        {
-            get
-            {
-                return false;
-            }
-        }
-    }
+    public override bool Queued => false;
 }

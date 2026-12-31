@@ -1,5 +1,8 @@
-﻿using BepInEx;
+using BepInEx;
+using BepInEx.Unity.IL2CPP;
+using SPTushonka.Reflection.Il2Cpp;
 using BepInEx.Logging;
+using EFT.Hideout;
 using System.Reflection;
 using BarterItemsStack;
 using BarterItemsStacksClient.Patches;
@@ -21,26 +24,34 @@ namespace BarterItemsStacksClient
 {
     [BepInPlugin(ModInfo.Guid, ModInfo.ClientName, ModInfo.Version)]
     [BepInDependency("com.lacyway.mc", BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
-    public class Plugin : BaseUnityPlugin
+    [BepInDependency(UIFixesStackAllPatch.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.markosz.stashmanagementhelper", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.sptushonka.core")]
+    [BepInDependency(AdvancedStashSortingPatch.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    public class Plugin : BasePlugin
     {
         public static ManualLogSource LogSource;
 
-        private void Awake()
+        public override void Load()
         {
-            LogSource = Logger;
+            LogSource = Log;
+            Il2CppInjection.RegisterAll(Assembly.GetExecutingAssembly(), Log);
             
             Settings.Init(Config);
 
             new UpdateItemViewPatch().Enable();
             new MergePatch().Enable();
             new TransferMaxPatch().Enable();
+            new HideoutSpendPatch(nameof(HideoutRepresentation.UpgradeZone)).Enable();
+            new HideoutSpendPatch(nameof(HideoutRepresentation.StartScavCaseProduction)).Enable();
+            new HideoutSpendPatch.RequestPatch(nameof(EFT.EftClientBackendSession.UpgradeZone)).Enable();
+            new HideoutSpendPatch.RequestPatch(nameof(EFT.EftClientBackendSession.StartScavCaseProduction)).Enable();
             new RemoveSpentItemsPatch().Enable();
             new GetItemReferencesPatch().Enable();
             new CircleCheckCompatibilityPatch().Enable();
             new CanApplyItemPatch().Enable();
             new RepairKitStackUsePatch().Enable();
-            new PlaceItemTriggerPatch().Enable();
+            PlaceItemTriggerPatch.EnableIfAvailable();
             new PlaceItemProtectPatch().Enable();
             new PlantTripwirePatch().Enable();
             new PlantTripwireDescriptorPatch().Enable();
@@ -48,7 +59,7 @@ namespace BarterItemsStacksClient
             new SortComparatorPatch().Enable();    
             new ContainerStackPatch().Enable();
             new TopUpStackPatch().Enable();
-            new NestedQuickMoveStackOrderPatch().Enable();
+            new SpecialSlotTransferPatch().Enable();
             new SpecialSlotStackPatch().Enable();
             new SplitDiscoveryExperiencePatch().Enable();
             new SplitLootExperiencePatch().Enable();
@@ -58,20 +69,10 @@ namespace BarterItemsStacksClient
                 new MergeConsumablesPatch().Enable();
             }
 
-            if (HarmonyLib.AccessTools.TypeByName("UIFixes.SortPatches+StackFirstPatch") != null)
-            {
-                new UIFixesStackAllPatch().Enable();
-            }
-            
-            if (HarmonyLib.AccessTools.TypeByName("StashManagementHelper.Helpers.ItemManager") != null)
-            {
-                new StashManagementHelperPatch().Enable();
-            }
+            UIFixesStackAllPatch.EnableIfAvailable();
+            StashManagementHelperPatch.EnableIfAvailable();
 
-            if (HarmonyLib.AccessTools.TypeByName("AdvancedStashSorting.Patches.SortPreparationPatch") != null)
-            {
-                new AdvancedStashSortingPatch().Enable();
-            }
+            AdvancedStashSortingPatch.EnableIfAvailable();
         }
     }
 }

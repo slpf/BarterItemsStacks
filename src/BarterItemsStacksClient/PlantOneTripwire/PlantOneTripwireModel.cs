@@ -1,20 +1,14 @@
-using Newtonsoft.Json;
-using System;
 using EFT.InventoryLogic.Operations;
+using SPTushonka.GameClasses;
 
-namespace BarterItemsStacksClient.PlantOneTripwire
+namespace BarterItemsStacksClient.PlantOneTripwire;
+
+[GameClass]
+public partial class PlantOneTripwireModel : BaseInventoryCommand
 {
-    [Serializable]
-    public class PlantOneTripwireModel(string tripwire, string plantingKit) : BaseInventoryCommand
-    {
-        public string Action = "PlantOneTripwire";
+    [GameField] public partial string Action { get; set; }
+    [GameField] public partial string tripwire { get; set; }
+    [GameField] public partial string plantingKit { get; set; }
 
-        [JsonProperty("tripwire")]
-        public string Tripwire = tripwire;
-
-        [JsonProperty("plantingKit")]
-        public string PlantingKit = plantingKit;
-
-        public override bool Queued => false;
-    }
+    public override bool Queued => false;
 }

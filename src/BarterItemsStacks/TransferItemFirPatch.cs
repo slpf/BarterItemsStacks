@@ -3,6 +3,7 @@ using SPTarkov.DI.Annotations;
 using SPTarkov.Reflection.Patching;
 using SPTarkov.Server.Core.Controllers;
 using SPTarkov.Server.Core.Extensions;
+using SPTarkov.Server.Core.Helpers.Items;
 using SPTarkov.Server.Core.Helpers.Profile;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
@@ -17,10 +18,12 @@ namespace BarterItemsStacks;
 public sealed class TransferItemFirPatch : AbstractPatch
 {
     private static InventoryHelper _inventoryHelper = default!;
+    private static ItemHelper _itemHelper = default!;
 
-    public TransferItemFirPatch(InventoryHelper inventoryHelper)
+    public TransferItemFirPatch(InventoryHelper inventoryHelper, ItemHelper itemHelper)
     {
         _inventoryHelper = inventoryHelper;
+        _itemHelper = itemHelper;
     }
 
     protected override MethodBase? GetTargetMethod()
@@ -42,7 +45,8 @@ public sealed class TransferItemFirPatch : AbstractPatch
         Item? source = inventories.From?.FirstOrDefault(item => item.Id == __1.Item);
         Item? target = inventories.To?.FirstOrDefault(item => item.Id == __1.With);
 
-        if (source == null || target == null)
+        if (source == null || target == null || source.Template != target.Template ||
+            _itemHelper.UsesStockStacking(source.Template))
         {
             __state = null;
             return;

@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using BarterItemsStack;
 using BarterItemsStacks.Configs;
 using SPTarkov.Common.Models.Logging;
@@ -35,7 +35,7 @@ public sealed record ModMetadata : IModMetadata, IModBlazorMetadata
     public string Author { get; init; } = ModInfo.Author;
     public List<string>? Contributors { get; init; }
     public SemanticVersioning.Version Version { get; init; } = new(ModInfo.Version);
-    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.0");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public bool HasPrepatcher { get; init; }
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
@@ -52,7 +52,7 @@ public class BarterItemsStacks(ModHelper modHelper, GlobalTable globalTable, Tem
 {
     public const string RofsRouter = "RemoveOneFromStack";
     public const string PotRouter = "PlantOneTripwire";
-    private readonly record struct DefaultProps(int? StackMaxSize, int? MaxResource, int? MaxHpResource, int? MaxRepairResource, int? Height, int? Width, double? Weight, double? Price);
+    private readonly record struct DefaultProps(int StackMaxSize, int? MaxResource, int? MaxHpResource, int? MaxRepairResource, int Height, int Width, double Weight, double? Price);
     private readonly Dictionary<string, DefaultProps> _defaultTemplates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Vector3> _defaultWeights = new(StringComparer.Ordinal);
     private readonly HashSet<string> _lastApplied = new(StringComparer.Ordinal);
@@ -142,12 +142,23 @@ public class BarterItemsStacks(ModHelper modHelper, GlobalTable globalTable, Tem
     {
         try
         {
+            var configPath = Path.Combine(pathToMod, ItemsConfig.FileName);
+            if (!File.Exists(configPath))
+            {
+                DefaultConfigs.CreateItemsConfig(configPath);
+                logger.LogWithColor("[BarterItemsStacks] Default config generated.", Color.Green, Color.Black);
+            }
+
+            var config = modHelper.GetJsonDataFromFile<ItemsConfig>(pathToMod, ItemsConfig.FileName);
+            if (config?.Items == null || config.Items.Values.Any(rule => rule == null))
+                throw new InvalidDataException("Invalid item stack configuration");
+
             var itemsDb = templateTable.Items;
             var handbook = templateTable.Handbook;
             
             foreach (var tplId in _lastApplied)
             {
-                if (itemsDb.TryGetValue(tplId, out TemplateItem template))
+                if (itemsDb.TryGetValue(tplId, out var template))
                 {
                     var props = template.Properties;
                     
@@ -169,14 +180,6 @@ public class BarterItemsStacks(ModHelper modHelper, GlobalTable globalTable, Tem
             
             _lastApplied.Clear();
 
-            var configPath = Path.Combine(pathToMod, ItemsConfig.FileName);
-            if (!File.Exists(configPath))
-            {
-                DefaultConfigs.CreateItemsConfig(configPath);
-                logger.LogWithColor("[BarterItemsStacks] Default config generated.", Color.Green, Color.Black);
-            }
-            
-            var config = modHelper.GetJsonDataFromFile<ItemsConfig>(pathToMod, ItemsConfig.FileName);
             HashSet<MongoId> stackLimitedTpls = [];
 
             foreach (var item in config.Items)
@@ -308,7 +311,7 @@ public class BarterItemsStacks(ModHelper modHelper, GlobalTable globalTable, Tem
 
             if (stack > 0)
             {
-                if (stack > 1 && !itemHelper.IsOfBaseclasses(tplId, [BaseClasses.AMMO, BaseClasses.MONEY]))
+                if (stack > 1 && !itemHelper.UsesStockStacking(tplId))
                 {
                     stackLimitedTpls.Add(tplId);
                 }
@@ -355,7 +358,7 @@ public class BarterItemsStacks(ModHelper modHelper, GlobalTable globalTable, Tem
             if (weight > 0)
             {
                 var def = _defaultTemplates[tplId];
-                props.Weight = (def.Weight ?? props.Weight) * weight;
+                props.Weight = def.Weight * weight;
                 changed = true;
             }
             

@@ -3,7 +3,7 @@ using EFT;
 using EFT.InventoryLogic;
 using EFT.InventoryLogic.Operations;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.Interactions
@@ -36,7 +36,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
             IInventoryOperation operation)
         {
             if (!succeed
-                || item == null
+                || item is null or StackableItem
                 || to == null
                 || operation is not ISubOperation { BaseInventoryOperation: SplitOperation }
                 || !executor.CheckTransferOwners(item, to, out _)
@@ -47,6 +47,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
 
             foreach (Item splitItem in item.GetAllItems())
             {
+                if (splitItem is StackableItem) continue;
                 statisticsManager._lootedItemsIds.Add(splitItem.Id);
             }
         }

@@ -1,100 +1,50 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
-using System.Threading.Tasks;
+using BepInEx.Unity.IL2CPP;
 using Diz.LanguageExtensions;
 using EFT.InventoryLogic;
-using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace BarterItemsStacksClient.Patches.Compatibility;
 
-public class AdvancedStashSortingPatch : ModulePatch
+internal sealed class AdvancedStashSortingPatch(MethodInfo target) : ModulePatch
 {
-    protected override MethodBase GetTargetMethod()
+    internal const string PluginGuid = "com.slpf.advstashsorting";
+
+    internal static void EnableIfAvailable()
     {
-        return AccessTools.Method(AccessTools.TypeByName("AdvancedStashSorting.Patches.SortPreparationPatch"), "StackGroup");
+        if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(PluginGuid, out var plugin) ||
+            plugin.Instance is not BasePlugin instance) return;
+
+        try
+        {
+            Type preparation = instance.GetType().Assembly.GetType("AdvancedStashSorting.Patches.SortPreparationPatch");
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic |
+                                       BindingFlags.DeclaredOnly | BindingFlags.ExactBinding;
+            MethodInfo method = preparation?.GetMethod("TransferStack", flags,
+                [typeof(Item), typeof(Item), typeof(InventoryController), typeof(bool)]);
+            if (method?.ReturnType != typeof(OperationResult<ITransferOrMergeResult>) || method.ContainsGenericParameters)
+            {
+                Plugin.LogSource?.LogWarning("Unsupported TransferStack signature. Update Advanced Stash Sorting to enable FIR stack direction.");
+                return;
+            }
+
+            new AdvancedStashSortingPatch(method).Enable();
+        }
+        catch (Exception exception)
+        {
+            Plugin.LogSource?.LogWarning($"Failed to enable Advanced Stash Sorting integration: {exception}");
+        }
     }
+
+    protected override MethodBase GetTargetMethod() => target;
 
     [PatchPrefix]
-    private static bool Prefix(List<Item> group, InventoryController inventoryController,
-        List<IOperationResult> stagedOperations, bool runNetworkTransactions, ref Task<Error> __result)
+    private static void Prefix(ref Item __0, ref Item __1)
     {
-        __result = StackGroupFixed(group, inventoryController, stagedOperations, runNetworkTransactions);
-        return false;
-    }
+        if (__0 is null or StackableItem || __1 is null or StackableItem) return;
 
-    private static async Task<Error> StackGroupFixed(List<Item> group, InventoryController inventoryController,
-        List<IOperationResult> stagedOperations, bool runNetworkTransactions)
-    {
-        List<Item> stacks = new List<Item>();
-
-        foreach (Item item in group)
-        {
-            if (item.StackObjectsCount <= 0 || item.StackObjectsCount >= item.StackMaxSize) continue;
-            if (!Utils.IsFullResource(item)) continue;
-
-            stacks.Add(item);
-        }
-
-        HashSet<(string, string)> failedPairs = new HashSet<(string, string)>();
-
-        while (true)
-        {
-            Item target = null;
-
-            for (int i = 0; i < stacks.Count; i++)
-            {
-                Item candidate = stacks[i];
-
-                if (candidate.StackObjectsCount <= 0 || candidate.StackObjectsCount >= candidate.StackMaxSize) continue;
-
-                if (target == null || candidate.StackObjectsCount > target.StackObjectsCount) target = candidate;
-            }
-
-            if (target == null) break;
-
-            Item source = null;
-
-            for (int i = 0; i < stacks.Count; i++)
-            {
-                Item candidate = stacks[i];
-
-                if (candidate == target || candidate.StackObjectsCount <= 0 ||
-                    candidate.StackObjectsCount >= candidate.StackMaxSize) continue;
-
-                if (failedPairs.Contains((candidate.Id, target.Id)) ||
-                    failedPairs.Contains((target.Id, candidate.Id))) continue;
-
-                if (source == null || candidate.StackObjectsCount < source.StackObjectsCount) source = candidate;
-            }
-
-            if (source == null) break;
-
-            int targetCount = target.StackObjectsCount;
-            int sourceCount = source.StackObjectsCount;
-            OperationResult<ITransferOrMergeResult> operation =
-                ItemManipulator.TransferOrMerge(source, target, inventoryController, runNetworkTransactions);
-
-            if (operation.Failed)
-            {
-                failedPairs.Add((source.Id, target.Id));
-                continue;
-            }
-
-            if (!runNetworkTransactions)
-            {
-                stagedOperations.Add(operation.Value);
-            }
-            else
-            {
-                var result = await inventoryController.TryRunNetworkTransaction(operation);
-                if (result.Failed) return new StringError(result.Error);
-            }
-
-            if (target.StackObjectsCount == targetCount && source.StackObjectsCount == sourceCount) break;
-        }
-
-        return null;
+        if (__1.SpawnedInSession && !__0.SpawnedInSession && __1.StackMaxSize == __0.StackMaxSize)
+            (__0, __1) = (__1, __0);
     }
 }

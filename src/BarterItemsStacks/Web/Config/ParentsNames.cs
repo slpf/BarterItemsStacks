@@ -26,6 +26,7 @@ public static class ParentNames
                 { "5448f3a14bdc2d27728b4569", "Drugs"},
                 { "5448f39d4bdc2d0a728b4568", "Medkits"},
                 { "543be5dd4bdc2deb348b4569", "Money"},
+                { "6a28212a0368f4438b0d0a45", "Battle pass documents"},
                 { "5448ecbe4bdc2d60728b4568", "Info items"},
                 { "5447e0e74bdc2d3c308b4567", "Special items"},
                 { "66abb0743f4d8b145b1612c1", "Multitools"},

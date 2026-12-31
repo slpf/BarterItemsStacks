@@ -1,6 +1,6 @@
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.Compatibility
@@ -16,6 +16,8 @@ namespace BarterItemsStacksClient.Patches.Compatibility
         [HarmonyPriority(Priority.First)]
         private static bool Prefix(ItemContext itemContext, Item targetItem, ref bool __result)
         {
+            if (itemContext.Item is StackableItem || targetItem is StackableItem) return true;
+
             if (itemContext.Item.StackObjectsCount > 1 || targetItem.StackObjectsCount > 1 || Utils.CanMergeResources(itemContext.Item, targetItem))
             {
                 __result = true;

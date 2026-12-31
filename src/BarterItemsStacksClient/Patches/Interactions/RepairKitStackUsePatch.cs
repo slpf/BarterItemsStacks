@@ -1,7 +1,7 @@
 using EFT;
 using Comfort.Common;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 using EFT.InventoryLogic;
 using EFT.UI;

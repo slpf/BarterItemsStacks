@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace BarterItemsStacks.Configs;
 
@@ -11,22 +11,22 @@ public class ItemsConfig
     public sealed class ItemRule
     {
         [JsonInclude]
-        private int? StackSize;
+        private int? StackSize { get; set; }
 
         [JsonInclude]
-        private int? MaxResource;
+        private int? MaxResource { get; set; }
         
         [JsonInclude]
-        private int? ItemHeight;
+        private int? ItemHeight { get; set; }
 
         [JsonInclude]
-        private int? ItemWidth;
+        private int? ItemWidth { get; set; }
         
         [JsonInclude]
-        private double? WeightMultiplier;
+        private double? WeightMultiplier { get; set; }
         
         [JsonInclude]
-        private double? PriceMultiplier;
+        private double? PriceMultiplier { get; set; }
 
         [JsonIgnore]
         public int Stack => Gt0(StackSize ?? 0);

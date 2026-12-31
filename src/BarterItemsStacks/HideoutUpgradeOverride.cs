@@ -1,11 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
-using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Reflection.Patching;
 using SPTarkov.Server.Core.Controllers;
 using SPTarkov.Server.Core.DI;
-using SPTarkov.Server.Core.Helpers.Commerce;
 using SPTarkov.Server.Core.Helpers.Items;
 using SPTarkov.Server.Core.Helpers.Profile;
 using SPTarkov.Server.Core.Models.Common;
@@ -15,7 +13,6 @@ using SPTarkov.Server.Core.Models.Eft.Hideout;
 using SPTarkov.Server.Core.Models.Eft.ItemEvent;
 using SPTarkov.Server.Core.Models.Spt.Tables;
 using SPTarkov.Server.Core.Routers;
-using SPTarkov.Server.Core.Services.Locales;
 using SPTarkov.Server.Core.Utils;
 
 namespace BarterItemsStacks
@@ -23,36 +20,15 @@ namespace BarterItemsStacks
     [Injectable]
     public class StartUpgradePatch : AbstractPatch
     {
-        private static ISptLogger<StartUpgradePatch> _logger = default!;
-        private static ServerLocalisationService _serverLocalisationService = default!;
         private static HttpResponseUtil _httpResponseUtil = default!;
-        private static PaymentHelper _paymentHelper = default!;
-        private static ItemHelper _itemHelper = default!;
-        private static InventoryHelper _inventoryHelper = default!;
         private static HideoutTable _hideoutTable = default!;
-        private static TimeUtil _timeUtil = default!;
-        private static ProfileHelper _profileHelper = default!;
+        private static ItemHelper _itemHelper = default!;
 
-        public StartUpgradePatch(
-            ISptLogger<StartUpgradePatch> logger,
-            ServerLocalisationService serverLocalisationService,
-            HttpResponseUtil httpResponseUtil,
-            PaymentHelper paymentHelper,
-            ItemHelper itemHelper,
-            InventoryHelper inventoryHelper,
-            HideoutTable hideoutTable,
-            TimeUtil timeUtil,
-            ProfileHelper profileHelper) : base()
+        public StartUpgradePatch(HttpResponseUtil httpResponseUtil, HideoutTable hideoutTable, ItemHelper itemHelper)
         {
-            _logger = logger;
-            _serverLocalisationService = serverLocalisationService;
             _httpResponseUtil = httpResponseUtil;
-            _paymentHelper = paymentHelper;
-            _itemHelper = itemHelper;
-            _inventoryHelper = inventoryHelper;
             _hideoutTable = hideoutTable;
-            _timeUtil = timeUtil;
-            _profileHelper = profileHelper;
+            _itemHelper = itemHelper;
         }
 
         protected override MethodBase? GetTargetMethod()
@@ -61,111 +37,70 @@ namespace BarterItemsStacks
         }
 
         [PatchPrefix]
-        public static bool Prefix(PmcData pmcData, HideoutUpgradeRequestData request, MongoId sessionID, ItemEventRouterResponse output)
+        public static bool Prefix(PmcData pmcData, ref HideoutUpgradeRequestData request, ItemEventRouterResponse output)
         {
-            var items = request
-                .Items.Select(reqItem =>
-                {
-                    var item = pmcData.Inventory.Items.FirstOrDefault(invItem => invItem.Id == reqItem.Id);
-                    return new { inventoryItem = item, requestedItem = reqItem };
-                })
-                .ToList();
-
-            foreach (var item in items)
+            var inventory = pmcData.Inventory?.Items;
+            var areaType = request.AreaType;
+            var area = pmcData.Hideout?.Areas?.FirstOrDefault(a => a.Type == areaType);
+            var definition = _hideoutTable.Areas.FirstOrDefault(a => a.Type == areaType);
+            if (inventory == null || request.Items == null || area?.Level is not int level ||
+                definition?.Stages?.ContainsKey((level + 1).ToString()) != true)
             {
-                if (item.inventoryItem is null)
-                {
-                    _logger.Error(_serverLocalisationService.GetText("hideout-unable_to_find_item_in_inventory", item.requestedItem.Id));
-                    _httpResponseUtil.AppendErrorToOutput(output);
+                _httpResponseUtil.AppendErrorToOutput(output, "Invalid hideout upgrade");
+                return false;
+            }
 
+            List<HideoutItem> originalItems = [];
+            List<(Upd Update, double Count)> partialStacks = [];
+            foreach (var group in request.Items.GroupBy(item => item.Id))
+            {
+                var item = inventory.FirstOrDefault(i => i.Id == group.Key);
+                var count = group.Sum(i => i.Count ?? 1);
+                var available = item?.Upd?.StackObjectsCount ?? 1;
+                if (item == null || group.Any(i => !StackQuantity.IsValid(i.Count ?? 1)) || count > available)
+                {
+                    _httpResponseUtil.AppendErrorToOutput(output, $"Invalid hideout item or quantity: {group.Key}");
                     return false;
                 }
 
-                if (
-                    _paymentHelper.IsMoneyTpl(item.inventoryItem.Template)
-                    && item.inventoryItem.Upd is not null
-                    && item.inventoryItem.Upd.StackObjectsCount is not null
-                    && item.inventoryItem.Upd.StackObjectsCount > item.requestedItem.Count
-                )
-                {
-                    item.inventoryItem.Upd.StackObjectsCount -= item.requestedItem.Count;
-                }
-                else if (
-                    item.inventoryItem.Upd is not null
-                    && item.inventoryItem.Upd.StackObjectsCount is not null
-                    && item.inventoryItem.Upd.StackObjectsCount > item.requestedItem.Count)
-                {
-                    item.inventoryItem.Upd.StackObjectsCount -= item.requestedItem.Count;
-                }
+                if (_itemHelper.UsesStockStacking(item.Template))
+                    originalItems.AddRange(group);
+                else if (available > count && item.Upd != null)
+                    partialStacks.Add((item.Upd, count));
                 else
-                {
-                    _inventoryHelper.RemoveItem(pmcData, item.inventoryItem.Id, sessionID, output);
-                }
+                    originalItems.Add(group.First() with { Count = count });
             }
 
-            var profileHideoutArea = pmcData.Hideout.Areas.FirstOrDefault(area => area.Type == request.AreaType);
-            if (profileHideoutArea is null)
-            {
-                _logger.Error(_serverLocalisationService.GetText("hideout-unable_to_find_area", request.AreaType));
-                _httpResponseUtil.AppendErrorToOutput(output);
+            foreach (var (update, count) in partialStacks)
+                update.StackObjectsCount -= count;
 
-                return false;
-            }
-
-            var hideoutDataDb = _hideoutTable.Areas.FirstOrDefault(area => area.Type == request.AreaType);
-            if (hideoutDataDb is null)
-            {
-                _logger.Error(_serverLocalisationService.GetText("hideout-unable_to_find_area_in_database", request.AreaType));
-                _httpResponseUtil.AppendErrorToOutput(output);
-
-                return false;
-            }
-
-            var ctime = hideoutDataDb.Stages[(profileHideoutArea.Level + 1).ToString()].ConstructionTime;
-            if (ctime > 0)
-            {
-                if (_profileHelper.IsDeveloperAccount(sessionID))
-                {
-                    ctime = 40;
-                }
-
-                var timestamp = _timeUtil.GetTimeStamp();
-
-                profileHideoutArea.CompleteTime = (int)Math.Round(timestamp + ctime.Value);
-                profileHideoutArea.Constructing = true;
-            }
-
-            return false;
+            request = request with { Items = originalItems };
+            return true;
         }
+    }
+
+    internal static class StackQuantity
+    {
+        public static bool IsValid(double value) => double.IsFinite(value) && value > 0 && value == Math.Truncate(value);
     }
 
     [Injectable]
     public class PutItemsInAreaSlotsPatch : AbstractPatch
     {
-        private static ISptLogger<PutItemsInAreaSlotsPatch> _logger = default!;
-        private static ServerLocalisationService _serverLocalisationService = default!;
         private static HttpResponseUtil _httpResponseUtil = default!;
-        private static ItemHelper _itemHelper = default!;
         private static InventoryHelper _inventoryHelper = default!;
         private static HideoutHelper _hideoutHelper = default!;
         private static EventOutputHolder _eventOutputHolder = default!;
+        private static ItemHelper _itemHelper = default!;
 
-        public PutItemsInAreaSlotsPatch(
-            ISptLogger<PutItemsInAreaSlotsPatch> logger,
-            ServerLocalisationService serverLocalisationService,
-            HttpResponseUtil httpResponseUtil,
-            ItemHelper itemHelper,
-            InventoryHelper inventoryHelper,
-            HideoutHelper hideoutHelper,
-            EventOutputHolder eventOutputHolder) : base()
+        public PutItemsInAreaSlotsPatch(HttpResponseUtil httpResponseUtil, InventoryHelper inventoryHelper,
+            HideoutHelper hideoutHelper, EventOutputHolder eventOutputHolder, ItemHelper itemHelper)
         {
-            _logger = logger;
-            _serverLocalisationService = serverLocalisationService;
             _httpResponseUtil = httpResponseUtil;
-            _itemHelper = itemHelper;
             _inventoryHelper = inventoryHelper;
             _hideoutHelper = hideoutHelper;
             _eventOutputHolder = eventOutputHolder;
+            _itemHelper = itemHelper;
         }
 
         protected override MethodBase? GetTargetMethod()
@@ -174,92 +109,78 @@ namespace BarterItemsStacks
         }
 
         [PatchPrefix]
-        public static bool Prefix(PmcData pmcData, HideoutPutItemInRequestData addItemToHideoutRequest, MongoId sessionID, ref ItemEventRouterResponse __result)
+        public static bool Prefix(PmcData pmcData, ref HideoutPutItemInRequestData addItemToHideoutRequest,
+            MongoId sessionID, ref ItemEventRouterResponse __result)
         {
             var output = _eventOutputHolder.GetOutput(sessionID);
-
-            var itemsToAdd = addItemToHideoutRequest.Items.Select(kvp =>
+            var inventory = pmcData.Inventory?.Items;
+            var areaType = addItemToHideoutRequest.AreaType;
+            var area = pmcData.Hideout?.Areas?.FirstOrDefault(a => a.Type == areaType);
+            if (inventory == null || area == null || addItemToHideoutRequest.Items == null)
             {
-                var item = pmcData.Inventory.Items.FirstOrDefault(invItem => invItem.Id == kvp.Value.Id);
-                return new
-                {
-                    inventoryItem = item,
-                    requestedItem = kvp.Value,
-                    slot = kvp.Key,
-                };
-            });
-
-            var hideoutArea = pmcData.Hideout.Areas.FirstOrDefault(area => area.Type == addItemToHideoutRequest.AreaType);
-            if (hideoutArea is null)
-            {
-                _logger.Error(_serverLocalisationService.GetText("hideout-unable_to_find_area_in_database", addItemToHideoutRequest.AreaType));
-
-                __result = _httpResponseUtil.AppendErrorToOutput(output);
+                __result = _httpResponseUtil.AppendErrorToOutput(output, "Invalid hideout area or inventory");
                 return false;
             }
 
-            foreach (var item in itemsToAdd)
+            _hideoutHelper.UpdateAreaSlots(pmcData, area);
+            List<(Item Item, HideoutSlot Slot, double Count)> moves = [];
+            Dictionary<string, IdWithCount> originalItems = [];
+            Dictionary<MongoId, double> totals = [];
+            HashSet<int> destinations = [];
+
+            foreach (var (key, requested) in addItemToHideoutRequest.Items)
             {
-                if (item.inventoryItem is null)
+                var item = inventory.FirstOrDefault(i => i.Id == requested.Id);
+                var count = requested.Count ?? 1;
+                var total = totals.GetValueOrDefault(requested.Id) + count;
+                if (item == null || !StackQuantity.IsValid(count) || total > (item.Upd?.StackObjectsCount ?? 1) ||
+                    !int.TryParse(key, out var index) || !destinations.Add(index) ||
+                    area.Slots?.FirstOrDefault(slot => slot.LocationIndex == index) is not { } slot)
                 {
-                    _logger.Error(
-                        _serverLocalisationService.GetText(
-                            "hideout-unable_to_find_item_in_inventory",
-                            new { itemId = item.requestedItem.Id, area = hideoutArea.Type }
-                        )
-                    );
-                    __result = _httpResponseUtil.AppendErrorToOutput(output);
+                    __result = _httpResponseUtil.AppendErrorToOutput(output, $"Invalid hideout item or slot: {key}");
                     return false;
                 }
 
-                var destinationLocationIndex = int.Parse(item.slot);
-                var hideoutSlotIndex = hideoutArea.Slots.FindIndex(slot => slot.LocationIndex == destinationLocationIndex);
-                if (hideoutSlotIndex == -1)
+                totals[item.Id] = total;
+                if (_itemHelper.UsesStockStacking(item.Template))
+                    originalItems.Add(key, requested);
+                else
+                    moves.Add((item, slot, count));
+            }
+
+            if (moves.Count == 0) return true;
+
+            foreach (var (item, slot, count) in moves)
+            {
+                if (item.Upd?.StackObjectsCount > count)
                 {
-                    _logger.Error(
-                        $"Unable to put item: {item.requestedItem.Id} into slot as slot cannot be found for area: {addItemToHideoutRequest.AreaType}, skipping"
-                    );
-                    continue;
-                }
-
-                if (item.inventoryItem.Upd is not null
-                    && item.inventoryItem.Upd.StackObjectsCount is not null
-                    && item.inventoryItem.Upd.StackObjectsCount > item.requestedItem.Count)
-                {
-                    var upd = JsonSerializer.Deserialize<Upd>(JsonSerializer.Serialize(item.inventoryItem.Upd));
-                    upd.StackObjectsCount = 1;
-
-                    hideoutArea.Slots[hideoutSlotIndex].Items =
-                    [
-                        new HideoutItem
-                            {
-                                Id = new MongoId(),
-                                Template = item.inventoryItem.Template,
-                                Upd = upd,
-                            },
-                    ];
-
-                    item.inventoryItem.Upd.StackObjectsCount -= item.requestedItem.Count;
-                    output.ProfileChanges[sessionID].Items.ChangedItems.Add(item.inventoryItem);
+                    var copy = JsonSerializer.Deserialize<Upd>(JsonSerializer.Serialize(item.Upd))
+                        ?? throw new JsonException("Could not copy hideout item data");
+                    copy.StackObjectsCount = count;
+                    slot.Items = [new HideoutItem { Id = new MongoId(), Template = item.Template, Upd = copy }];
+                    item.Upd.StackObjectsCount -= count;
                 }
                 else
                 {
-                    hideoutArea.Slots[hideoutSlotIndex].Items =
-                    [
-                        new HideoutItem
-                            {
-                                Id = item.inventoryItem.Id,
-                                Template = item.inventoryItem.Template,
-                                Upd = item.inventoryItem.Upd,
-                            },
-                    ];
-
-                    _inventoryHelper.RemoveItem(pmcData, item.inventoryItem.Id, sessionID, output);
+                    slot.Items = [new HideoutItem { Id = item.Id, Template = item.Template, Upd = item.Upd }];
+                    _inventoryHelper.RemoveItem(pmcData, item.Id, sessionID, output);
                 }
             }
 
-            _hideoutHelper.UpdatePlayerHideout(sessionID);
+            var changed = output.ProfileChanges?.GetValueOrDefault(sessionID)?.Items?.ChangedItems;
+            foreach (var item in moves.Select(move => move.Item).DistinctBy(item => item.Id))
+            {
+                if (inventory.Contains(item) && changed != null && !changed.Any(i => i.Id == item.Id))
+                    changed.Add(item);
+            }
 
+            if (originalItems.Count > 0)
+            {
+                addItemToHideoutRequest = addItemToHideoutRequest with { Items = originalItems };
+                return true;
+            }
+
+            _hideoutHelper.UpdatePlayerHideout(sessionID);
             __result = output;
             return false;
         }
@@ -272,7 +193,7 @@ namespace BarterItemsStacks
         {
             foreach (var patch in patches)
             {
-                patch.Enable();
+                if (patch.GetType().Assembly == typeof(HideoutPatchesEnabler).Assembly) patch.Enable();
             }
 
             return Task.CompletedTask;

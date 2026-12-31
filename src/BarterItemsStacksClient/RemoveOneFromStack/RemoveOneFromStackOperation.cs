@@ -1,67 +1,22 @@
-﻿using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using System.Threading.Tasks;
 using EFT.InventoryLogic.Operations;
+using SPTushonka.GameClasses;
 
-namespace BarterItemsStacksClient.RemoveOneFromStack
+namespace BarterItemsStacksClient.RemoveOneFromStack;
+
+[GameClass]
+public partial class RemoveOneFromStackOperation : SplitToNowhereOperation
 {
-    public class RemoveOneFromStackOperation : AbstractAsyncOperation<RemoveOneFromStackResult> 
+    public partial RemoveOneFromStackOperation(ushort id, Item item, uint count, ItemController controller);
+
+    public override BaseInventoryCommand ToBaseInventoryCommand(string ownerId)
     {
-        public Item Item;
-        public ItemAddress Address;
-        private readonly bool _removesItem;
+        return new RemoveOneFromStackModel { Action = "RemoveOneFromStack", item = _item.Id };
+    }
 
-        public RemoveOneFromStackOperation(ushort id, ItemController controller, RemoveOneFromStackResult result) 
-            : base(id, controller, result) 
-        {
-            Item = result.Item;
-            Address = Item.Parent;
-            _removesItem = result.IsDiscard;
-        }
-
-        public override async Task<IResult> ExecuteInternal()
-        {
-            if (Item.StackObjectsCount == 1)
-            {
-                await OutProcess(Item, Address, null, null);
-                return ExecuteAndFinish();
-            }
-
-            await OutProcess(Item, Address, Address, null);
-            Execute();
-            await InProcess(Item, Address, null);
-            return FinishExecution();
-        }
-
-        public override BaseInventoryCommand ToBaseInventoryCommand(string ownerId)
-        {
-            return _executableResult.Value.ToRemoveOneFromStackModel();
-        }
-
-        public override EFT.InventoryOperationDescriptor ToDescriptor()
-        {
-            if (!_removesItem)
-            {
-                return new SplitToNowhereDescriptor
-                {
-                    Operation = this,
-                    ItemId = Item.Id,
-                    Count = 1
-                };
-            }
-
-            return new RemoveOperationDescriptor
-            {
-                Operation = this,
-                ItemId = Item.Id
-            };
-        }
-
-        public override string ToString()
-        {
-            return $"RemoveOneFromStack {Item.ToFullString()}";
-        }
-
+    public override InventoryOperationDescriptor ToDescriptor()
+    {
+        return new SplitToNowhereDescriptor { Operation = this, ItemId = _item.Id, Count = _count };
     }
 }

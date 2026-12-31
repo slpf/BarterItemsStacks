@@ -1,5 +1,6 @@
-﻿using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
+using HarmonyLib;
 using BarterItemsStacksClient.RemoveOneFromStack;
 using EFT.InventoryLogic;
 using EFT.InventoryLogic.Operations;
@@ -10,7 +11,7 @@ namespace BarterItemsStacksClient.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return typeof(ItemController).GetMethod(nameof(ItemController.ConvertOperationResultToOperation));
+            return AccessTools.Method(typeof(ItemController), nameof(ItemController.ConvertOperationResultToOperation));
         }
 
         [PatchPrefix]
@@ -18,7 +19,7 @@ namespace BarterItemsStacksClient.Patches
         {
             if (operationResult is RemoveOneFromStackResult removeResult)
             {
-                __result = new RemoveOneFromStackOperation(__instance.GetAndIncrementNextOperationId(), __instance, removeResult);
+                __result = new RemoveOneFromStackOperation(__instance.GetAndIncrementNextOperationId(), removeResult.SourceItem, 1, __instance);
                 return false;
             }
 

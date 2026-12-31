@@ -4,9 +4,8 @@ using Diz.LanguageExtensions;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
-using BarterItemsStacksClient.RemoveOneFromStack;
 using UnityEngine;
 
 namespace BarterItemsStacksClient.Patches.Interactions
@@ -30,14 +29,14 @@ namespace BarterItemsStacksClient.Patches.Interactions
                 grenade.StackObjectsCount <= 1 && plantingKit.StackObjectsCount <= 1)
                 return true;
 
-            OperationResult<RemoveOneFromStackResult> grenadeConsume = InteractionsHandlerClassExtensions.RemoveOneFromStack(grenade, __instance, true);
+            OperationResult<ISyncOperationResult> grenadeConsume = InteractionsHandlerClassExtensions.RemoveOneFromStack(grenade, __instance);
             if (grenadeConsume.Failed)
             {
                 callback?.Invoke(grenadeConsume.ToResult());
                 return false;
             }
 
-            OperationResult<RemoveOneFromStackResult> kitConsume = InteractionsHandlerClassExtensions.RemoveOneFromStack(plantingKit, __instance, true);
+            OperationResult<ISyncOperationResult> kitConsume = InteractionsHandlerClassExtensions.RemoveOneFromStack(plantingKit, __instance);
             if (kitConsume.Failed)
             {
                 callback?.Invoke(kitConsume.ToResult());
@@ -55,8 +54,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
                 result,
                 fromPosition,
                 toPosition,
-                __instance.Player,
-                beacon);
+                __instance.Player) { Beacon = beacon };
 
             __instance.Execute(op, callback);
             return false;

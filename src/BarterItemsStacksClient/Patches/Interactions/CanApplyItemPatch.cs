@@ -1,9 +1,8 @@
-﻿using Comfort.Common;
 using EFT.InventoryLogic;
+using EFT.UI;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
-using EFT.HealthSystem;
 
 namespace BarterItemsStacksClient.Patches.Interactions
 {
@@ -11,29 +10,24 @@ namespace BarterItemsStacksClient.Patches.Interactions
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BaseHealthController<OfflineHealthController.Effect>), nameof(BaseHealthController<>.HasPartsToApply));
+            return AccessTools.Method(typeof(ItemContextInteractionsSwitcher), nameof(ItemContextInteractionsSwitcher.IsActive),
+                [typeof(EItemInfoButton)]);
         }
 
-        [PatchPrefix]
-        public static bool Prefix(BaseHealthController<OfflineHealthController.Effect> __instance, Item item, ref IResult __result)
+        [PatchPostfix]
+        public static void Postfix(ItemContextInteractionsSwitcher __instance, EItemInfoButton button, ref bool __result)
         {
-            if (item.StackObjectsCount > 1)
-            {
-                FoodDrinkComponent fComp = item.GetItemComponent<FoodDrinkComponent>();
-                MedKitComponent mComp = item.GetItemComponent<MedKitComponent>();
+            if (!__result || button is not (EItemInfoButton.Use or EItemInfoButton.UseAll or EItemInfoButton.HealAll))
+                return;
 
-                if ((mComp == null && fComp == null) || (fComp != null && fComp.MaxResource == 1))
-                {
-                    return true;
-                }
+            Item item = __instance._item;
+            if (item is null or StackableItem || item.StackObjectsCount <= 1) return;
 
-                __result = new FailedResult("Inventory/IncompatibleItem", 0);
+            FoodDrinkComponent food = item.GetItemComponent<FoodDrinkComponent>();
+            if (food?.MaxResource == 1) return;
 
-                return false;
-            }
-
-
-            return true;
+            if (food != null || item.GetItemComponent<MedKitComponent>() != null)
+                __result = false;
         }
     }
 }

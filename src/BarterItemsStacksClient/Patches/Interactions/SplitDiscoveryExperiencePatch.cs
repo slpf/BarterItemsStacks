@@ -1,7 +1,7 @@
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace BarterItemsStacksClient.Patches.Interactions
@@ -16,7 +16,7 @@ namespace BarterItemsStacksClient.Patches.Interactions
         [PatchPrefix]
         private static void Prefix(SplitResult __instance, IItemOwner controller, CommandStatus status)
         {
-            if (status != CommandStatus.Succeed
+            if (status != CommandStatus.Succeed || __instance.ResultItem is StackableItem
                 || controller.SearchController is not ActiveSearchController searchController)
             {
                 return;

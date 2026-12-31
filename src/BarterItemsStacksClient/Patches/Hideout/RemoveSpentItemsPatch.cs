@@ -1,86 +1,126 @@
-using Diz.LanguageExtensions;
-using EFT.InventoryLogic;
-using HarmonyLib;
-using SPT.Reflection.Patching;
-using System.Collections.Generic;
+using System;
 using System.Linq;
 using System.Reflection;
 using EFT.Hideout;
-using UnityEngine;
+using EFT.InventoryLogic;
+using HarmonyLib;
+using Il2CppSystem.Collections.Generic;
+using SPTushonka.Reflection.Patching;
 
-namespace BarterItemsStacksClient.Patches.Hideout
+namespace BarterItemsStacksClient.Patches.Hideout;
+
+internal class RemoveSpentItemsPatch : ModulePatch
 {
-    internal class RemoveSpentItemsPatch : ModulePatch
+    protected override MethodBase GetTargetMethod()
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(HideoutRepresentation), nameof(HideoutRepresentation.RemoveSpentItems));
-        }
+        return AccessTools.Method(typeof(HideoutRepresentation), nameof(HideoutRepresentation.RemoveSpentItems));
+    }
 
-        [PatchPrefix]
-        public static bool Prefix(HideoutRepresentation __instance, IEnumerable<JsonType.ItemToHandover> items, ref IEnumerable<IItemOperationResult> __result)
+    [PatchPrefix]
+    private static void Prefix(HideoutRepresentation __instance, ref IEnumerable<JsonType.ItemToHandover> items,
+        out (List<IItemOperationResult> Operations, int Expected) __state)
+    {
+        __state = default;
+        var originalItems = new List<JsonType.ItemToHandover>();
+        var splits = new System.Collections.Generic.List<(Item Item, int Count)>();
+        bool hasCustomStacks = false;
+        var requested = items;
+        items = originalItems;
+
+        try
         {
-            List <IItemOperationResult> list = null;
-            
-            using (IEnumerator<JsonType.ItemToHandover> enumerator = items.GetEnumerator())
+            foreach (var group in requested.GroupBy(reference => reference.id))
             {
-                while (enumerator.MoveNext())
+                var item = __instance.AllStashItems.FirstOrDefault(x => x.Id == group.Key);
+                if (item is StackableItem)
                 {
-                    HideoutRepresentation.CG_RemoveSpentItems @class = new HideoutRepresentation.CG_RemoveSpentItems();
-                    @class.itemReference = enumerator.Current;
-                    Item item = __instance._allStashItems.FirstOrDefault(@class.method_0);
-                    bool flag;
-                    
-                    if (item == null)
-                    {
-                        flag = false;
-                    }
-                    else
-                    {
-                        ItemAddress currentAddress = item.CurrentAddress;
-                        flag = currentAddress?.GetOwnerOrNull() != null;
-                    }
-
-                    if (!flag)
-                    {
-                        continue;
-                    }
-                    
-                    if (list == null)
-                    {
-                        list = new List<IItemOperationResult>();
-                    }
-                    
-                    OperationResult<IItemOperationResult> gstruct = default(OperationResult<IItemOperationResult>);
-                    StackableItem stackableItemItemClass = item as StackableItem;
-
-                    if (stackableItemItemClass != null && stackableItemItemClass.StackObjectsCount > @class.itemReference.count)
-                    {
-                        gstruct = ItemManipulator.SplitToNowhere(stackableItemItemClass, @class.itemReference.count, __instance._inventoryController, __instance._inventoryController, false).Cast<SplitToNowhereResult, IItemOperationResult>();
-                    }
-                    else if(item.StackObjectsCount > @class.itemReference.count)
-                    {
-                        gstruct = ItemManipulator.SplitToNowhere(item, @class.itemReference.count, __instance._inventoryController, __instance._inventoryController, false).Cast<SplitToNowhereResult, IItemOperationResult>();
-                    }
-                    else
-                    {
-                        gstruct = ItemManipulator.Remove(item, __instance._inventoryController).Cast<RemoveResult, IItemOperationResult>();
-                    }
-                    if (gstruct.Succeeded)
-                    {
-                        list.Add(gstruct.Value);
-                    }
-                    else
-                    {
-                        Debug.LogError(gstruct.Error);
-                    }
+                    foreach (var reference in group) originalItems.Add(reference);
+                    continue;
                 }
+
+                if (item?.CurrentAddress?.GetOwnerOrNull() == null)
+                    throw new InvalidOperationException($"Unavailable hideout item {group.Key}");
+
+                hasCustomStacks |= item.StackObjectsCount > 1;
+                int count = 0;
+                foreach (var reference in group)
+                {
+                    if (reference.count <= 0 || reference.count > item.StackObjectsCount - count)
+                        throw new InvalidOperationException($"Invalid hideout quantity {reference.count} for {item.Id}");
+
+                    count += reference.count;
+                }
+
+                if (count == item.StackObjectsCount)
+                    originalItems.Add(new JsonType.ItemToHandover(item.Id, count));
+                else
+                    splits.Add((item, count));
             }
 
-            __instance.method_24();
-            __result = list;
+            if (!hasCustomStacks) return;
 
-            return false;
+            int expected = splits.Count + originalItems.Count;
+            __state = (new List<IItemOperationResult>(expected), expected);
+            foreach (var (item, count) in splits)
+            {
+                var result = ItemManipulator.SplitToNowhere(item, count, __instance._inventoryController, false);
+                if (result.Failed)
+                    throw new InvalidOperationException($"Cannot spend {count} of {item.Id}: {result.Error}");
+
+                __state.Operations.Add(result.Value);
+            }
         }
+        catch (Exception exception)
+        {
+            originalItems.Clear();
+            HideoutSpendPatch.Fail(__instance, exception.Message);
+            if (__state.Operations != null) RollBack(__state.Operations);
+            __state = default;
+        }
+    }
+
+    [PatchPostfix]
+    private static void Postfix(HideoutRepresentation __instance,
+        (List<IItemOperationResult> Operations, int Expected) __state, ref IEnumerable<IItemOperationResult> __result)
+    {
+        if (__state.Operations == null) return;
+
+        if (__result != null) __state.Operations.AddRange(__result);
+        if (__state.Operations.Count != __state.Expected)
+        {
+            HideoutSpendPatch.Fail(__instance, "Incomplete hideout item removal");
+            RollBack(__state.Operations);
+            __instance.RecalculatePlayerItems();
+        }
+
+        __result = __state.Operations;
+    }
+
+    [PatchFinalizer]
+    private static void Finalizer(HideoutRepresentation __instance, Exception __exception,
+        (List<IItemOperationResult> Operations, int Expected) __state)
+    {
+        if (__exception == null || __state.Operations == null) return;
+
+        HideoutSpendPatch.Fail(__instance, __exception.Message);
+        RollBack(__state.Operations);
+        __instance.RecalculatePlayerItems();
+    }
+
+    private static void RollBack(List<IItemOperationResult> operations)
+    {
+        for (int i = operations.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                operations[i].RollBack();
+            }
+            catch (Exception exception)
+            {
+                Plugin.LogSource.LogError(exception);
+            }
+        }
+
+        operations.Clear();
     }
 }
