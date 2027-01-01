@@ -23,20 +23,51 @@ namespace BarterItemsStacksClient.Patches.Quest
         public static bool Prefix(Player.PlayerInventoryController __instance,
             Item item, string zone, Vector3 position, Quaternion rotation, float setupTime, Callback callback)
         {
-            if (item is StackableItem || item.StackObjectsCount <= 1) return true;
+            if (item is null or StackableItem || item.StackObjectsCount <= 1) return true;
+
+            void Complete(IResult result)
+            {
+                if (!result.Succeed)
+                {
+                    Plugin.LogSource.LogWarning(
+                        $"Beacon placement failed for {item.TemplateId} in {zone}: {result.Error}");
+                }
+                
+                callback?.Invoke(result);
+            }
+
+            if (!Singleton<IGameLevel>.Instantiated)
+            {
+                Complete(new FailedResult("Game level unavailable", 0));
+                return false;
+            }
 
             OperationResult<ISyncOperationResult> removeOne = InteractionsHandlerClassExtensions.RemoveOneFromStack(item, __instance);
+            
             if (removeOne.Failed)
             {
-                callback?.Invoke(removeOne.ToResult());
+                Complete(removeOne.ToResult());
                 return false;
             }
 
             __instance.TryRunNetworkTransaction(removeOne, result =>
             {
                 if (result.Succeed)
-                    new BeaconArm(__instance.Player, item, zone, position, rotation).Start(setupTime);
-                callback?.Invoke(result);
+                {
+                    try
+                    {
+                        if (!new BeaconArm(__instance.Player, item, zone, position, rotation).Start(setupTime))
+                        {
+                            result = new FailedResult("Could not place beacon in the game world", 0);
+                        }
+                    }
+                    catch (System.Exception exception)
+                    {
+                        Plugin.LogSource.LogError(exception);
+                        result = new FailedResult(exception.Message, 0);
+                    }
+                }
+                Complete(result);
             });
 
             return false;
@@ -47,21 +78,39 @@ namespace BarterItemsStacksClient.Patches.Quest
             private Item _beacon;
             private IEnumerator _timer;
 
-            public void Start(float setupTime)
+            public bool Start(float setupTime)
             {
-                if (!Singleton<IGameLevel>.Instantiated) return;
+                if (!Singleton<IGameLevel>.Instantiated || player == null) return false;
+                
                 _beacon = stackItem.CloneItem(player.InventoryController);
                 _beacon.StackObjectsCount = 1;
                 IGameLevel level = Singleton<IGameLevel>.Instance;
-                level.SetupItem(_beacon, player, position, rotation);
-                level.OnLootItemDestroyed += OnLootItemDestroyed;
-                _timer = StaticManager.Instance.StartBehaviourTimer(setupTime, (System.Action)OnCompleted);
+                
+                if (level.SetupItem(_beacon, player, position, rotation) == null) return false;
+                
+                try
+                {
+                    level.OnLootItemDestroyed += OnLootItemDestroyed;
+                    _timer = StaticManager.Instance.StartBehaviourTimer(setupTime, (System.Action)OnCompleted);
+                    return _timer != null;
+                }
+                finally
+                {
+                    if (_timer == null)
+                    {
+                        level.OnLootItemDestroyed -= OnLootItemDestroyed;
+                        level.DestroyLoot(_beacon.Id);
+                    }
+                }
             }
 
             private void OnCompleted()
             {
                 if (Singleton<IGameLevel>.Instantiated)
+                {
                     Singleton<IGameLevel>.Instance.DestroyLoot(_beacon.Id);
+                }
+                
                 if (player != null)
                 {
                     player.PlantItemLocalOnly(_beacon, zone);
@@ -74,13 +123,20 @@ namespace BarterItemsStacksClient.Patches.Quest
                 if (killable is LootItem lootItem && _beacon.Id.Equals(lootItem.ItemId))
                 {
                     StaticManager.Instance.StopBehaviourTimer(ref _timer);
+                    
                     if (Singleton<IGameLevel>.Instantiated)
+                    {
                         Singleton<IGameLevel>.Instance.OnLootItemDestroyed -= OnLootItemDestroyed;
+                    }
+                    
                     IPlayer lastOwner = lootItem.LastOwner;
-                    if (lastOwner != null
-                        && lastOwner.ProfileId == GamePlayerOwner.MyPlayer.ProfileId
-                        && MonoBehaviourSingleton<GameUI>.Instantiated)
+                    
+                    if (lastOwner != null && 
+                        lastOwner.ProfileId == GamePlayerOwner.MyPlayer.ProfileId && 
+                        MonoBehaviourSingleton<GameUI>.Instantiated)
+                    {
                         MonoBehaviourSingleton<GameUI>.Instance.BattleUiPanelExtraction.Close();
+                    }
                 }
             }
         }

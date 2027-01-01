@@ -58,6 +58,7 @@ namespace BarterItemsStacksClient
             new CanApplyItemPatch().Enable();
             new RepairKitStackUsePatch().Enable();
             PlaceItemTriggerPatch.EnableIfAvailable();
+            new BeaconStackCanExecutePatch().Enable();
             new PlaceItemProtectPatch().Enable();
             new PlantTripwirePatch().Enable();
             new PlantTripwireDescriptorPatch().Enable();
